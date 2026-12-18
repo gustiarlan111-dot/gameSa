@@ -79,10 +79,16 @@ func chapter_title(id: String) -> String:
 
 
 ## Portrait texture with the emotion fallback chain (e.g. pikir -> serius -> normal).
+const PORTRAIT_CACHE_MAX := 48
 var _portraits := {}
+var _portrait_order: Array[String] = []
 func portrait(character: String, emo: String) -> Texture2D:
 	var key := character + "/" + emo
 	if _portraits.has(key):
+		var pi := _portrait_order.find(key)
+		if pi >= 0:
+			_portrait_order.remove_at(pi)
+		_portrait_order.append(key)
 		return _portraits[key]
 	var t: Texture2D = null
 	for e in emotion(emo).get("portrait", ["normal"]) + ["normal"]:
@@ -91,18 +97,31 @@ func portrait(character: String, emo: String) -> Texture2D:
 			t = load(p)
 			break
 	_portraits[key] = t
+	_portrait_order.append(key)
+	while _portraits.size() > PORTRAIT_CACHE_MAX and not _portrait_order.is_empty():
+		var old_p: String = _portrait_order.pop_front()
+		_portraits.erase(old_p)
 	return t
 
 
-## Textures stay cached for the whole run. Load them before they are first drawn: a texture first
-## loaded inside _draw renders as a white box on the GL compatibility renderer.
+## Textures stay cached with a bounded LRU cap so RAM stays flat across all 32 areas.
+const TEX_CACHE_MAX := 96
 var _tex := {}
+var _tex_order: Array[String] = []
 func tex(path: String) -> Texture2D:
 	if _tex.has(path):
+		var ti := _tex_order.find(path)
+		if ti >= 0:
+			_tex_order.remove_at(ti)
+		_tex_order.append(path)
 		return _tex[path]
 	var p := "res://assets/" + path
 	var t: Texture2D = load(p) if ResourceLoader.exists(p) else null
 	_tex[path] = t
+	_tex_order.append(path)
+	while _tex.size() > TEX_CACHE_MAX and not _tex_order.is_empty():
+		var old_t: String = _tex_order.pop_front()
+		_tex.erase(old_t)
 	return t
 
 

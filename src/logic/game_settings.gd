@@ -78,12 +78,15 @@ static func set_value(key: String, v) -> void:
 
 
 static func save_file() -> bool:
-	var f := FileAccess.open(PATH + ".tmp", FileAccess.WRITE)
+	var tmp := PATH + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_string(JSON.stringify(current, "  "))
 	f.close()
-	return DirAccess.rename_absolute(PATH + ".tmp", PATH) == OK
+	if FileAccess.file_exists(PATH):
+		DirAccess.remove_absolute(PATH)
+	return DirAccess.rename_absolute(tmp, PATH) == OK
 
 
 ## Things that live outside a scene: frame cap, volumes. Scenes read the rest (quality, HUD) through

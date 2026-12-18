@@ -34,7 +34,11 @@
     {"id": "g_ingat_mochi", "when": {"flags": ["SQ_MOCHI_DONE"]}, "lines": [[0, "Mochi, kucingnya Nenek Sari, sudah ketemu."], [1, "Syukurlah! Siapa yang nemu?"], [0, "Arland sama Sofia. Siapa lagi?"]]},
     {"id": "g_ingat_ikan", "when": {"flags": ["SQ_IKAN_DONE"]}, "lines": [[0, "Pak Udin cerita terus soal pemancing pemula itu."], [1, "Lima jenis ikan, katanya. Aku sekali mancing dapat sandal."]]},
     {"id": "g_ingat_kaset", "when": {"flags": ["SQ_V7_KASET_DONE"]}, "lines": [[0, "Dengar nggak? Ada keroncong dari rumah Nenek Sari tiap sore."], [1, "Kasetnya sudah diperbaiki. Lagunya bikin kangen."]]},
-    {"id": "g_ingat_mural", "when": {"flags": ["SQ_MURAL_DONE"]}, "lines": [[0, "Mural baru di dinding itu bagus, ya."], [1, "Dito yang gambar. Tapi catnya dicarikan Kakak-kakak itu."]]}
+    {"id": "g_ingat_mural", "when": {"flags": ["SQ_MURAL_DONE"]}, "lines": [[0, "Mural baru di dinding itu bagus, ya."], [1, "Dito yang gambar. Tapi catnya dicarikan Kakak-kakak itu."]]},
+    {"id": "g_senja_1", "when": {"hours": ["17:00", "18:45"], "weather": "clear"}, "lines": [[0, "Cahaya sore di dermaga lagi keemasan banget."], [1, "Pantas orang-orang pada betah duduk sampai magrib."]]},
+    {"id": "g_malam_3", "when": {"hours": ["19:00", "23:59"], "weather": "clear"}, "lines": [[0, "Malam ini bintangnya terang sekali, ya."], [1, "Dari Bukit Bintang pasti kelihatan jelas semua."]]},
+    {"id": "g_hujan_5", "when": {"weather": "rain"}, "lines": [[0, "Suara hujan di atap kafe itu bikin ngantuk."], [1, "Apalagi ditemani cokelat hangat buatan Kak Raka."]]},
+    {"id": "g_umum_6", "lines": [[0, "Tadi dengar lonceng toko bunga Bu Melati bunyi terus."], [1, "Banyak yang beli buket sore ini. Musim orang jatuh cinta, kali."]]}
   ],
   "pairs": {
     "darmo|rini": [

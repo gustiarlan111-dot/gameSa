@@ -122,25 +122,26 @@ func _build_ui() -> void:
 	var pp: StyleBoxTexture = UiTheme.button_box("accent").duplicate()
 	pp.content_margin_left = 22; pp.content_margin_right = 22; pp.content_margin_top = 9; pp.content_margin_bottom = 12
 	_prompt.add_theme_stylebox_override("panel", pp)
-	_prompt_label = UiTheme.label("", 20, UiTheme.TEXT, "pixel")
+	_prompt_label = UiTheme.label("", 17, UiTheme.TEXT, "bold")
 	_prompt_label.add_theme_color_override("font_outline_color", UiTheme.EDGE)
-	_prompt_label.add_theme_constant_override("outline_size", 5)
+	_prompt_label.add_theme_constant_override("outline_size", 3)
 	_prompt.add_child(_prompt_label)
 	_prompt.visible = false
 	root.add_child(_prompt)
 	# U1: frame counter (Pengaturan → Penghitung FPS), with the size the world is drawn at
-	_fps_label = UiTheme.label("", 15, UiTheme.TEXT, "pixel")
+	_fps_label = UiTheme.label("", 14, UiTheme.TEXT, "bold")
 	_fps_label.add_theme_color_override("font_outline_color", UiTheme.EDGE)
-	_fps_label.add_theme_constant_override("outline_size", 4)
+	_fps_label.add_theme_constant_override("outline_size", 3)
 	_fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fps_label.visible = false
 	root.add_child(_fps_label)
 	# toast
-	_toast = UiTheme.label("", 21, UiTheme.TEXT, "pixel")
+	_toast = UiTheme.label("", 18, UiTheme.TEXT, "bold")
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	_toast.add_theme_color_override("font_outline_color", UiTheme.EDGE)
+	_toast.add_theme_constant_override("outline_size", 3)
+	_toast.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
 	_toast.add_theme_constant_override("shadow_offset_y", 2)
-	_toast.add_theme_constant_override("shadow_outline_size", 6)
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	var tst: StyleBoxTexture = UiTheme.button_box("plain").duplicate()
 	tst.modulate_color = Color(1, 1, 1, 0.92)
@@ -328,9 +329,18 @@ func open_romance() -> void:
 	romance.open(p.area, func(acts: Array, msg: String):
 		save_now()
 		toast(msg)
-		if msg.begins_with("Hadiah"): sfx("gift", 0.7)
-		elif msg.begins_with("Kencan"): sfx("heart", 0.7)
-		elif msg.begins_with("Aksi berdua"): sfx("hug", 0.6)
+		if msg.begins_with("Hadiah"):
+			sfx("gift", 0.7)
+			world.partner.show_emote("heart", 2.0)
+			world.partner.set_pose("senang", 1.8, true)
+		elif msg.begins_with("Kencan") or msg.begins_with("Momen"):
+			sfx("heart", 0.7)
+			world.player.show_emote("heart", 1.9)
+			world.partner.show_emote("heart", 1.9)
+		elif msg.begins_with("Aksi berdua") or msg.begins_with("Bergandengan"):
+			sfx("hug", 0.6)
+			world.player.show_emote("heart", 1.8)
+			world.partner.show_emote("heart", 1.8)
 		runner.run(acts))
 
 
@@ -952,6 +962,16 @@ func _finish_card() -> void:
 
 func _exit_tree() -> void:
 	Audio.area_stop()      # back to the title: let the area soundscape fade out
+
+
+## Mobile & desktop safety: persist progress whenever the app goes to background or closes.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if not replay and p != null and world != null and world.player != null:
+			p.x = world.player.position.x
+			p.y = world.player.position.y
+			p.dir = world.player.dir_name()
+			save_now()
 
 
 var _fps_t := 0.0

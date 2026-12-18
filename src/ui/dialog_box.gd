@@ -17,6 +17,11 @@ var _line: Dictionary = {}
 var _shown := 0.0
 var _appear := 0.0
 var _blink := 0.0
+var _spk := ""
+var _emo := "neutral"
+var _emo_t := 0.0
+var _narrator := false
+var _last_char := 0
 
 var _panel: Panel
 var _portrait_frame: Panel
@@ -57,9 +62,9 @@ func _ready() -> void:
 	_name_tag = Panel.new()
 	_name_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.add_child(_name_tag)
-	_name = UiTheme.label("", 24, UiTheme.TEXT, "pixel")
+	_name = UiTheme.label("", 20, UiTheme.TEXT, "bold")
 	_name.add_theme_color_override("font_outline_color", UiTheme.EDGE)
-	_name.add_theme_constant_override("outline_size", 6)
+	_name.add_theme_constant_override("outline_size", 4)
 	_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_name_tag.add_child(_name)
@@ -145,9 +150,15 @@ func _show_line() -> void:
 	var sp := Data.speaker(spk)
 	var portrait = sp.get("portrait")
 	var narrator: bool = portrait == null and sp.get("style", "") != "npc"
-	_portrait_frame.visible = portrait != null
-	if portrait != null:
-		_portrait.texture = Data.portrait(portrait, str(_line.get("e", "neutral")))
+	_spk = spk
+	_emo = str(_line.get("e", "neutral"))
+	_emo_t = 0.0
+	_narrator = narrator
+	_last_char = 0
+	var portrait_tex: Texture2D = Data.portrait(str(portrait), _emo) if portrait != null else (Data.portrait(spk, _emo) if sp.get("style", "") == "npc" else null)
+	_portrait_frame.visible = portrait_tex != null
+	if portrait_tex != null:
+		_portrait.texture = portrait_tex
 	var tag := Color("4a3d63") if narrator else (Color("3f7a6b") if sp.get("style", "") == "npc" else (UiTheme.ROSE if spk.begins_with("sofia") else Color("5a6fb0")))
 	_name_tag.add_theme_stylebox_override("panel", UiTheme.button_box("plate:" + tag.to_html(false)))
 	_name.text = sp.get("name", spk)
@@ -231,17 +242,40 @@ func _process(delta: float) -> void:
 	if _line.is_empty():
 		return
 	_shown += delta * chars_per_second
-	_appear = minf(1.0, _appear + delta * 6.0)
+	_appear = minf(1.0, _appear + delta * 6.5)
+	_emo_t += delta
 	var total := _text.get_total_character_count()
-	_text.visible_characters = mini(total, int(_shown))
+	var vis := mini(total, int(_shown))
+	if vis > _last_char and not _narrator and vis - _last_char <= 4:
+		var ch := _text.text.substr(vis - 1, 1)
+		if ch != " " and ch != "." and ch != "," and ch != "\n" and (vis % 2 == 1):
+			Audio.voice_blip(_spk, _emo)
+	_last_char = vis
+	_text.visible_characters = vis
 	_panel.modulate.a = _appear
-	_panel.position.y = _box_y() + (1.0 - _appear) * 20.0
+	_panel.position.y = _box_y() + (1.0 - _appear) * 18.0
 	var prog := 1.0 if total == 0 else minf(1.0, _shown / total)
 	_progress.size.x = _progress_bg.size.x * prog
 	_arrow.visible = _revealed()
 	_arrow.position.y = _panel.size.y - 46 + roundf(absf(sin(_blink * 4.0)) * 2.0) * UiTheme.PX
 	if _portrait_frame.visible:
-		_portrait.position.y = 9 + sin(_blink * 1.7) * 1.5
+		var off := portrait_motion(_emo, _emo_t, _blink)
+		var slide := (1.0 - _appear) * -10.0
+		_portrait.position = Vector2(9.0 + slide + off.x, 9.0 + off.y)
+
+
+static func portrait_motion(emo: String, t: float, blink: float) -> Vector2:
+	var e := emo.to_lower()
+	if e in ["senang", "tersenyum", "tertawa", "bahagia", "semangat"]:
+		return Vector2(0.0, -absf(sin(t * 11.0)) * 6.5 * exp(-t * 2.8) + sin(blink * 1.8) * 1.4)
+	if e in ["kaget", "marah", "panik", "kesal"]:
+		var d := exp(-t * 5.2)
+		return Vector2(sin(t * 46.0) * 5.0 * d, -absf(sin(t * 14.0)) * 2.5 * d)
+	if e in ["sedih", "khawatir", "lelah"]:
+		return Vector2(0.0, 3.2 * minf(1.0, t * 2.4) + sin(blink * 1.2) * 0.8)
+	if e in ["malu"]:
+		return Vector2(sin(t * 4.0) * 2.2, sin(blink * 1.9) * 1.2)
+	return Vector2(0.0, sin(blink * 1.7) * 1.5)
 
 
 func _box_y() -> float:
@@ -291,7 +325,9 @@ func _layout() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if not active or choosing():
 		return
-	if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or (event is InputEventScreenTouch and event.pressed):
+	var mouse_tap: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not DisplayServer.is_touchscreen_available()
+	var touch_tap: bool = event is InputEventScreenTouch and event.pressed
+	if mouse_tap or touch_tap:
 		advance()
 		accept_event()
 

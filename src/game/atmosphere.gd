@@ -71,7 +71,7 @@ func _process(delta: float) -> void:
 	var tc := Color(light.r, light.g, light.b)
 	var a := light.a
 	if weather == "rain":
-		tc = Color(0.25, 0.3, 0.42); a = 0.12 if indoor else 0.28
+		tc = Color(0.22, 0.31, 0.48); a = 0.1 if indoor else 0.22
 	elif indoor:
 		a *= 0.45
 	var mod := Color.WHITE.lerp(tc, clampf(a * 2.7, 0.0, 0.9))
@@ -92,9 +92,11 @@ func _process(delta: float) -> void:
 	_post.visible = bool(q.post)
 	_post_mat.set_shader_parameter("blur_amt", 1.0)
 	_post_mat.set_shader_parameter("taps", bool(q.taps))
-	_post_mat.set_shader_parameter("bloom", 0.3 if night > 0.3 else 0.18)
-	_post_mat.set_shader_parameter("warmth", (clampf((t - 0.75) * 4.0, 0.0, 1.0) * 0.45 if outdoors else 0.0))
-	_post_mat.set_shader_parameter("vignette", 0.42 if (night > 0.3 or dark_cave()) else 0.3)
+	_post_mat.set_shader_parameter("sharpen", 0.22 if bool(q.taps) else 0.0)
+	_post_mat.set_shader_parameter("vibrance", 0.11 if realm else (0.04 if (rain or indoor) else 0.075))
+	_post_mat.set_shader_parameter("bloom", 0.34 if (night > 0.3 or realm) else 0.2)
+	_post_mat.set_shader_parameter("warmth", (clampf((t - 0.72) * 3.8, 0.0, 1.0) * 0.5 if outdoors else 0.0))
+	_post_mat.set_shader_parameter("vignette", 0.42 if (night > 0.3 or dark_cave()) else 0.28)
 	var c: Cutscene = world.cine if world else null
 	var f := c.film if c != null else 0.0
 	_post_mat.set_shader_parameter("film", f)
@@ -161,7 +163,12 @@ func _draw() -> void:
 			var fy := fposmod(i * 0.3819 + (time * 0.03 if ambient == "petals" else -sin(time * 0.3 + i) * 0.02), 1.0) * H
 			var pt := Vector2(L + fx, T + fy)
 			if ambient == "petals":
-				draw_rect(Rect2(pt, Vector2(4, 3)), Color(1, 0.78, 0.86, 0.85))
+				var sw := sin(time * 2.1 + i * 1.3) * 0.7
+				var ps := 0.85 + float(i % 3) * 0.25
+				var pc := Color(1.0, 0.8, 0.88, 0.86) if i % 2 == 0 else Color(1.0, 0.9, 0.94, 0.78)
+				draw_set_transform(pt, sw)
+				draw_rect(Rect2(-2.2 * ps, -1.3 * ps, 4.4 * ps, 2.6 * ps), pc)
+				draw_set_transform(Vector2.ZERO)
 			elif ambient == "fireflies" and fireflies3d:
 				continue
 			elif ambient == "fireflies":
@@ -185,27 +192,34 @@ func _draw() -> void:
 			for j in 6:
 				var a := head - dirv * (j * 9.0)
 				draw_rect(Rect2(a - Vector2(1, 1), Vector2(3 - j * 0.35, 2)), Color(0.9, 0.95, 1.0, fade * (1.0 - j / 6.0)))
-	# rain: slanted streaks and splash rings near the bottom of the view
+	# rain: layered depth streaks and soft puddle ripple rings
 	if rain:
-		draw_rect(v, Color(0.2, 0.26, 0.38, 0.16 if storm else 0.1))
+		draw_rect(v, Color(0.16, 0.24, 0.38, 0.13 if storm else 0.08))
 		if storm:                        # heavier, wind-driven sheets of rain
 			for i in _rain.size():
 				var r2: Vector2 = _rain[i]
-				var gx := fmod(r2.y * 1.7 + time * 0.12, 1.0) * (W + 120) - 60
-				var gy := fposmod(r2.x * 1.3 + time * 1.45, 1.0) * (H + 40) - 20
+				var gx := fmod(r2.y * 1.7 + time * 0.14, 1.0) * (W + 120) - 60
+				var gy := fposmod(r2.x * 1.3 + time * 1.5, 1.0) * (H + 40) - 20
 				var q0 := Vector2(L + gx, T + gy)
-				draw_line(q0, q0 + Vector2(-7, 15), Color(0.85, 0.9, 1, 0.42), 1.2)
+				draw_line(q0, q0 + Vector2(-7.5, 16), Color(0.84, 0.91, 1, 0.36), 1.1)
 		for i in _rain.size():
 			var r: Vector2 = _rain[i]
-			var fx := fmod(r.x + time * 0.05, 1.0) * (W + 60) - 30
-			var fy := fposmod(r.y + time * (1.1 + (i % 4) * 0.15), 1.0) * (H + 40) - 20
+			var layer := i % 3                       # 0 far mist, 1 mid, 2 near streak
+			var spd := 0.85 + layer * 0.28 + (i % 4) * 0.06
+			var fx := fmod(r.x + time * (0.04 + layer * 0.015), 1.0) * (W + 60) - 30
+			var fy := fposmod(r.y + time * spd, 1.0) * (H + 40) - 20
 			var p0 := Vector2(L + fx, T + fy)
-			var near := i % 3 == 0
-			draw_line(p0, p0 + (Vector2(-3.5, 17) if near else Vector2(-2.2, 11)), Color(0.88, 0.93, 1, 0.75 if near else 0.5), 1.6 if near else 1.1)
-		for i in 18:
-			var k := fmod(time * 1.7 + i * 0.37, 1.0)
-			var c := Vector2(L + fmod(i * 0.618 + floor(time * 1.7 + i * 0.37) * 0.29, 1.0) * W, T + H * (0.35 + fmod(i * 0.41, 0.6)))
-			draw_arc(c, 2 + k * 7, 0, TAU, 12, Color(0.85, 0.92, 1, 0.35 * (1 - k)), 1.0)
+			var dx := -1.8 - layer * 1.1
+			var dy := 8.5 + layer * 5.0
+			var al := 0.24 + layer * 0.18
+			draw_line(p0, p0 + Vector2(dx, dy), Color(0.86, 0.93, 1, al), 0.9 + layer * 0.35)
+		for i in 26:
+			var k := fmod(time * 1.85 + i * 0.37, 1.0)
+			var c := Vector2(L + fmod(i * 0.618 + floor(time * 1.85 + i * 0.37) * 0.29, 1.0) * W, T + H * (0.32 + fmod(i * 0.41, 0.64)))
+			var alpha := 0.42 * (1.0 - k)
+			draw_arc(c, 1.8 + k * 7.5, 0, TAU, 14, Color(0.82, 0.92, 1, alpha), 1.0)
+			if k < 0.45:
+				draw_line(c, c + Vector2(0, -3.5 * (1.0 - k / 0.45)), Color(0.9, 0.96, 1, alpha * 0.85), 1.0)
 	# butterflies on sunny outdoor days
 	if not indoor and not rain and not is_night and not realm and not dark_cave():
 		for i in 7:

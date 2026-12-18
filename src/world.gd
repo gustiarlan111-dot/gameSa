@@ -98,7 +98,7 @@ func enter_area(area_id: String, pos: Vector2, facing := "down") -> void:
 		_sorted.add_child(player); _sorted.add_child(partner)
 	player.position = nearest_open(pos)
 	player.dir = Actor.dir_of(facing)
-	partner.position = nearest_open(player.position + Vector2(-26, 10))
+	partner.position = nearest_open(player.position + Vector2(-38, 10))
 	_trail.clear()
 	camera.limit_left = 0; camera.limit_top = 0
 	camera.limit_right = int(area.get("w", 960)); camera.limit_bottom = int(area.get("h", 640))
@@ -504,6 +504,8 @@ func _update_npcs(delta: float, talking_to: String) -> void:
 				b.pause = 0.55; a.walking = false
 		else:
 			a.walking = false
+			if not locked and not b.has("leaving") and a.position.distance_to(player.position) < 72.0 and b.pause < 50.0:
+				a.face_to(player)
 			b.pause -= delta
 			if b.pause <= 0:
 				b.pause = randf_range(2.0, 6.0)
@@ -513,7 +515,7 @@ func _update_npcs(delta: float, talking_to: String) -> void:
 						if can_stand(q.x, q.y):
 							b.target = q
 							break
-				elif randf() < 0.3:
+				elif randf() < 0.35:
 					a.dir = randi() % 4; a.facing8 = [0, 2, 6, 4][a.dir]
 
 
@@ -554,6 +556,9 @@ func _physics_process(delta: float) -> void:
 		player.face(dirv.x, dirv.y)
 		player.sprinting = sprint
 		player.walking = (player.position - o).length() > 0.01
+		if player.walking:
+			var sk := step_sound(player.position)
+			player.ground_kind = sk.trim_prefix("step_") if sk != "" else "stone"
 		if player.walking and (_trail.is_empty() or _trail[-1].distance_to(player.position) > 6):
 			_trail.append(player.position)
 			if _trail.size() > 80:
@@ -592,7 +597,7 @@ func _fit_limits(view: Vector2) -> void:
 ## Partner walks along the player's trail and stops at a comfortable distance.
 func _follow(delta: float) -> void:
 	var target := partner.position
-	while _trail.size() > 0 and _trail[0].distance_to(player.position) > 34:
+	while _trail.size() > 0 and _trail[0].distance_to(player.position) > 44:
 		target = _trail[0]
 		if partner.position.distance_to(_trail[0]) < 6:
 			_trail.pop_front()
@@ -600,13 +605,15 @@ func _follow(delta: float) -> void:
 			break
 	var d := target - partner.position
 	var dist_player := partner.position.distance_to(player.position)
-	if d.length() > 2 and dist_player > 30:
+	if d.length() > 2 and dist_player > 40:
 		var spd := (SPRINT_SPEED if player.sprinting else WALK_SPEED) * (1.08 if dist_player > 70 else 0.96) * delta
 		var step := d.normalized() * minf(spd, d.length())
 		partner.position += step
 		partner.face(step.x, step.y)
 		partner.walking = true
 		partner.sprinting = player.sprinting
+		var psk := step_sound(partner.position)
+		partner.ground_kind = psk.trim_prefix("step_") if psk != "" else "stone"
 	else:
 		partner.walking = false
 		if dist_player < 80:
@@ -633,7 +640,7 @@ func _hand_release() -> void:
 
 
 func place_partner_beside() -> void:
-	partner.position = nearest_open(player.position + Vector2(-24, 8))
+	partner.position = nearest_open(player.position + Vector2(-38, 10))
 	_trail.clear()
 
 

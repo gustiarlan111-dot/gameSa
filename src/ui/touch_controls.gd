@@ -28,38 +28,38 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_base = _img(UiTheme.disc(56, Color(0.1, 0.07, 0.18, 0.55), Color(UiTheme.GILD, 0.8), false), 168)
-	_knob = _img(UiTheme.disc(24, Color("3a2d5c"), UiTheme.GILD), 74)
-	_act = _btn(UiTheme.disc(38, UiTheme.ROSE, UiTheme.GILD), 112)
+	_base = _img(UiTheme.disc(56, Color(0.1, 0.07, 0.18, 0.55), Color(UiTheme.GILD, 0.78), false), 152)
+	_knob = _img(UiTheme.disc(24, Color("3a2d5c"), UiTheme.GILD), 66)
+	_act = _btn(UiTheme.disc(38, UiTheme.ROSE, UiTheme.GILD), 98)
 	_act.pressed.connect(func(): action_pressed.emit())
-	var act_l := UiTheme.label("Aksi", 22, UiTheme.TEXT, "pixel")
+	var act_l := UiTheme.label("Aksi", 19, UiTheme.TEXT, "bold")
 	act_l.add_theme_color_override("font_outline_color", UiTheme.EDGE)
-	act_l.add_theme_constant_override("outline_size", 6)
+	act_l.add_theme_constant_override("outline_size", 3)
 	act_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	act_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	act_l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	act_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_act.add_child(act_l)
-	_run = _btn(UiTheme.disc(28, Color("2c2246"), Color("7b67a0")), 84)
+	_run = _btn(UiTheme.disc(28, Color("2c2246"), Color("7b67a0")), 74)
 	_run.toggle_mode = true
 	_run.texture_pressed = UiTheme.disc(28, Color("4f3d7a"), UiTheme.GILD)
 	_run.toggled.connect(func(on): sprint = on)
-	var run_l := UiTheme.label("Lari", 18, UiTheme.TEXT, "pixel")
+	var run_l := UiTheme.label("Lari", 15, UiTheme.TEXT, "bold")
 	run_l.add_theme_color_override("font_outline_color", UiTheme.EDGE)
-	run_l.add_theme_constant_override("outline_size", 5)
+	run_l.add_theme_constant_override("outline_size", 3)
 	run_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	run_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	run_l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	run_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_run.add_child(run_l)
-	_pause = UiTheme.button("II", 20)
+	_pause = UiTheme.button("II", 18)
 	_pause.focus_mode = Control.FOCUS_NONE
-	_pause.custom_minimum_size = Vector2(56, 52)
+	_pause.custom_minimum_size = Vector2(54, 48)
 	_pause.pressed.connect(func(): pause_pressed.emit())
 	add_child(_pause)
-	_book = UiTheme.button("Buku", 18)
+	_book = UiTheme.button("Buku", 16)
 	_book.focus_mode = Control.FOCUS_NONE
-	_book.custom_minimum_size = Vector2(72, 52)
+	_book.custom_minimum_size = Vector2(72, 48)
 	_book.pressed.connect(func(): book_pressed.emit())
 	add_child(_book)
 	resized.connect(_layout)
@@ -77,10 +77,10 @@ func _from_settings() -> void:
 func apply_layout(s: float, left: bool) -> void:
 	ui_scale = s
 	left_hand = left
-	_base.size = Vector2.ONE * 168 * s
-	_knob.size = Vector2.ONE * 74 * s
-	_act.size = Vector2.ONE * 112 * s
-	_run.size = Vector2.ONE * 84 * s
+	_base.size = Vector2.ONE * 152 * s
+	_knob.size = Vector2.ONE * 66 * s
+	_act.size = Vector2.ONE * 98 * s
+	_run.size = Vector2.ONE * 74 * s
 	_layout()
 
 
@@ -90,7 +90,7 @@ func _img(tex: Texture2D, s: float) -> TextureRect:
 	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	t.size = Vector2(s, s)
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	t.modulate.a = 0.55
+	t.modulate.a = 0.46
 	add_child(t)
 	return t
 
@@ -101,24 +101,24 @@ func _btn(tex: Texture2D, s: float) -> TextureButton:
 	b.ignore_texture_size = true
 	b.stretch_mode = TextureButton.STRETCH_SCALE
 	b.size = Vector2(s, s)
-	b.modulate.a = 0.85
+	b.modulate.a = 0.78
 	add_child(b)
 	return b
 
 
 func _rest() -> Vector2:
-	var m := 130.0 * ui_scale
+	var m := 118.0 * ui_scale
 	return Vector2(size.x - m if left_hand else m, size.y - m)
 
 
 func _layout() -> void:
 	var s := ui_scale
-	var ax := size.x - 150 * s if not left_hand else 150 * s - _act.size.x
-	var rx := size.x - 240 * s if not left_hand else 240 * s - _run.size.x
-	_act.position = Vector2(ax, size.y - 160 * s)
-	_run.position = Vector2(rx, size.y - 104 * s)
-	_pause.position = Vector2(size.x - 74, 16)
-	_book.position = Vector2(size.x - 156, 16)
+	var ax := size.x - 130 * s if not left_hand else 130 * s - _act.size.x
+	var rx := size.x - 224 * s if not left_hand else 224 * s - _run.size.x
+	_act.position = Vector2(ax, size.y - 142 * s)
+	_run.position = Vector2(rx, size.y - 98 * s)
+	_pause.position = Vector2(size.x - 72, 16)
+	_book.position = Vector2(size.x - 154, 16)
 	if _finger == -2:
 		_place(_rest(), Vector2.ZERO)
 

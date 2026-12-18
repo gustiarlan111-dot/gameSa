@@ -25,7 +25,10 @@ var pose_time := 0.0
 var pose_dur := 0.0
 var emote = null
 var emote_time := 0.0
+var _emote_dur := 1.8
 var alpha := 1.0
+var ground_kind := "stone"   # footstep surface for dust/pollen puffs ("grass"|"gravel"|"wood"|"stone")
+var in_rain := false         # spawns rain-puddle footstep splashes outdoors in rain
 const POSES := ["sit", "wave", "give", "reach", "bow", "hold_l", "hold_r", "cheer",
 		"hug", "lean", "photo", "highfive", "dance", "read", "water", "sweep",
 		"senang", "malu", "sedih", "marah", "kaget"]       # U3b emotions (rows 16-20 of poses_v53)
@@ -41,6 +44,9 @@ var _squash_v := 0.0
 var _was_walking := false
 var _last_step := 0
 var _puffs: Array = []       # dust puffs kicked up while running: {node, pos, t}
+var _hearts: Array = []      # drifting mini-hearts while walking hand-in-hand
+var _heart_t := 2.2
+static var _heart_tex: Texture2D
 # U3b: both characters drawn together from assets/characters/couple (hand in hand while walking, a hug),
 # an umbrella in the rain, and hiding while the other half of the couple draws the pair
 var couple := ""             # "", "hand" or "hug"
@@ -123,7 +129,7 @@ func set_umbrella(on: bool) -> void:
 
 
 func show_emote(e: String, seconds: float) -> void:
-	emote = e; emote_time = seconds
+	emote = e; emote_time = seconds; _emote_dur = maxf(0.2, seconds)
 	_emote_sprite.texture = Data.tex("ui/emote_%s.png" % e)
 
 
@@ -152,6 +158,7 @@ func face(dx: float, dy: float) -> void:
 	var nf := posmod(int(round(atan2(-dx, dy) / (PI / 4.0))), 8)
 	if nf != facing8:
 		turn_impulse = minf(.9, turn_impulse + .35)
+		_squash_v += 0.22
 	facing8 = nf
 	if absf(dx) > absf(dy):
 		dir = DIR_LEFT if dx < 0 else DIR_RIGHT
@@ -186,12 +193,13 @@ func _process(delta: float) -> void:
 	if walking and sprinting:
 		want_lean = 0.09 if dir == DIR_RIGHT else -0.09 if dir == DIR_LEFT else 0.0
 	lean = lerpf(lean, want_lean, 1.0 - exp(-dt * 10.0))
-	# dust puffs on each footfall while running
+	# dust puffs while running, or soft rain-puddle splashes whenever walking in the rain
 	var step := int(anim / 6.0)
-	if walking and sprinting and step != _last_step:
-		_spawn_puff()
+	if walking and step != _last_step and (sprinting or in_rain):
+		_spawn_puff(in_rain and not sprinting)
 	_last_step = step
 	_update_puffs(dt)
+	_update_couple_hearts(dt)
 	if emote_time > 0:
 		emote_time -= dt
 		if emote_time <= 0:
@@ -285,9 +293,11 @@ func _update_frame() -> void:
 			"kaget": lift += sin(t2 / 0.3 * PI) * 6.0 if t2 < 0.3 else 0.0
 	if pose == null:
 		dx += sin(life * 5.0 + style.phase) * turn_impulse * 1.5
-	# squash keeps the feet planted and the width roughly constant in volume
-	var sy := squash
-	var sx := 1.0 + (1.0 - squash) * 0.6
+	# squash keeps the feet planted and the width roughly constant in volume; subtle idle breathing
+	var br_rate: float = float(style.breathing)
+	var breath: float = 0.0 if walking else (sin((life + float(style.phase)) * 2.12 * br_rate) * 0.015 * br_rate)
+	var sy: float = squash + breath
+	var sx: float = 1.0 + (1.0 - squash) * 0.6 - breath * 0.45
 	_sprite.scale = Vector2(sc * sx, sc * sy)
 	_sprite.rotation = lean
 	var fw: float = FW * style.scale * sx
@@ -296,16 +306,23 @@ func _update_frame() -> void:
 	_sprite.position = foot - Vector2(fw / 2.0, fh).rotated(lean)
 	if _shadow.texture:
 		var sk := 1.0 - minf(0.4, lift / 20.0)
-		_shadow.scale = Vector2(26.0 * sk / _shadow.texture.get_width(), 10.0 / _shadow.texture.get_height())
-		_shadow.position = Vector2(0, 0)
+		_shadow.scale = Vector2(28.0 * sk / _shadow.texture.get_width(), 11.5 / _shadow.texture.get_height())
+		_shadow.modulate.a = (0.76 if in_rain else 0.95) * sk
+		_shadow.position = Vector2(0, 1)
 	modulate.a = 0.0 if hidden_by_couple else alpha
 	_place_umbrella(dx, lift, fh)
 	_emote_sprite.visible = emote != null and _emote_sprite.texture != null
 	if _emote_sprite.visible:
-		var pop := minf(1.0, (1.8 - emote_time) * 6.0)
+		var age := maxf(0.0, _emote_dur - emote_time)
+		var pop := minf(1.0, age / 0.16)
+		if age < 0.24:
+			pop += sin(clampf(age / 0.24, 0.0, 1.0) * PI) * 0.18
+		var fade := clampf(emote_time / 0.25, 0.0, 1.0)
+		var bob := sin(life * 5.2) * 1.8
 		var tw := _emote_sprite.texture.get_width()
 		_emote_sprite.scale = Vector2(22.0 / tw, 22.0 / tw) * pop
-		_emote_sprite.position = Vector2(0, -FH * style.scale - 12 - lift)
+		_emote_sprite.modulate.a = fade
+		_emote_sprite.position = Vector2(0, -FH * style.scale - 13 - lift + bob)
 
 
 ## U3b: the pair sprite. Returns false when the sheet is missing (falls back to the single sprite).
@@ -340,8 +357,9 @@ func _couple_frame() -> bool:
 	var own: float = COUPLE_X[character][d] if couple == "hand" else 0.0
 	_sprite.position = Vector2(-CFW / 2.0 - own + couple_dx, 1.0 - lift - FH)
 	if _shadow.texture:
-		_shadow.scale = Vector2(52.0 / _shadow.texture.get_width(), 12.0 / _shadow.texture.get_height())
-		_shadow.position = Vector2(couple_dx - own, 0)
+		_shadow.scale = Vector2(56.0 / _shadow.texture.get_width(), 14.0 / _shadow.texture.get_height())
+		_shadow.modulate.a = 0.78 if in_rain else 0.95
+		_shadow.position = Vector2(couple_dx - own, 1)
 	modulate.a = alpha
 	_place_umbrella(couple_dx - own, lift, FH)
 	_emote_sprite.visible = false
@@ -353,12 +371,22 @@ func _place_umbrella(dx: float, lift: float, fh: float) -> void:
 	if not _umb.visible:
 		return
 	var tw := float(_umb.texture.get_width())
-	var w := 64.0 if couple != "" else 44.0          # one big umbrella over the pair
+	var w := 68.0 if couple != "" else 46.0          # one big umbrella over the pair
 	_umb.scale = Vector2(w / tw, w / tw)
-	_umb.position = Vector2(dx, -fh * 0.86 - lift + sin(life * 2.3) * 0.6)
+	_umb.position = Vector2(dx, -fh * 0.96 - lift + sin(life * 2.3) * 0.6)
 
 
-func _spawn_puff() -> void:
+static func puff_color_for(kind: String, rain_splash := false) -> Color:
+	if rain_splash:
+		return Color(0.76, 0.88, 1.0, 0.72)
+	match kind:
+		"grass": return Color(0.74, 0.84, 0.62, 0.72)
+		"wood": return Color(0.84, 0.76, 0.64, 0.58)
+		"gravel": return Color(0.76, 0.72, 0.68, 0.78)
+	return Color(0.82, 0.76, 0.66, 0.78)
+
+
+func _spawn_puff(rain_splash := false) -> void:
 	if _puff_tex == null:
 		var g := Gradient.new()
 		g.set_color(0, Color(1, 1, 1, 0.9)); g.set_color(1, Color(1, 1, 1, 0))
@@ -373,7 +401,8 @@ func _spawn_puff() -> void:
 	n.show_behind_parent = true
 	add_child(n)
 	var side := -6.0 if (_last_step % 2) == 0 else 6.0
-	_puffs.append({"node": n, "pos": position + Vector2(side, -1), "t": 0.0})
+	var col := puff_color_for(ground_kind, rain_splash or in_rain)
+	_puffs.append({"node": n, "pos": position + Vector2(side, -1), "t": 0.0, "col": col, "rain": rain_splash or in_rain})
 
 
 func _update_puffs(dt: float) -> void:
@@ -381,12 +410,56 @@ func _update_puffs(dt: float) -> void:
 		var p: Dictionary = _puffs[i]
 		p.t += dt
 		var n: Sprite2D = p.node
-		if p.t > 0.5:
+		var dur := 0.36 if bool(p.get("rain", false)) else 0.5
+		if p.t > dur:
 			n.queue_free()
 			_puffs.remove_at(i)
 			continue
-		var k: float = p.t / 0.5
-		n.position = p.pos - position + Vector2(0, -k * 3.0)
-		var sz := 8.0 + 14.0 * k
+		var k: float = p.t / dur
+		n.position = p.pos - position + Vector2(0, -k * (1.8 if bool(p.get("rain", false)) else 3.0))
+		var sz := (6.0 + 13.0 * k) if bool(p.get("rain", false)) else (8.0 + 14.0 * k)
 		n.scale = Vector2(sz, sz * 0.6) / 32.0
-		n.modulate = Color(0.8, 0.74, 0.64, 0.8 * (1.0 - k))
+		var c: Color = p.get("col", Color(0.8, 0.74, 0.64, 0.8))
+		n.modulate = Color(c.r, c.g, c.b, c.a * (1.0 - k))
+
+
+func _update_couple_hearts(dt: float) -> void:
+	if couple == "hand":
+		_heart_t -= dt * (1.35 if walking else 0.7)
+		if _heart_t <= 0.0:
+			_heart_t = randf_range(2.4, 4.0)
+			_spawn_heart()
+	for i in range(_hearts.size() - 1, -1, -1):
+		var h: Dictionary = _hearts[i]
+		h.t = float(h.t) + dt
+		var n: Sprite2D = h.node
+		var dur: float = float(h.dur)
+		if float(h.t) >= dur:
+			n.queue_free()
+			_hearts.remove_at(i)
+			continue
+		var k: float = float(h.t) / dur
+		var sway: float = sin(float(h.t) * 3.8 + float(h.ph)) * 5.0
+		n.position = Vector2(float(h.x0) + sway, -FH * 0.92 - k * 28.0)
+		var sc: float = (0.45 + 0.55 * minf(1.0, k * 4.0)) * (1.0 - 0.25 * k) * 0.55
+		n.scale = Vector2(sc, sc)
+		n.modulate = Color(1.0, 0.72, 0.84, sin(k * PI) * 0.88)
+
+
+func _spawn_heart() -> void:
+	if _heart_tex == null:
+		var img := Image.create(24, 24, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		for py in 24:
+			for px in 24:
+				var x: float = (float(px) - 11.5) / 8.2
+				var y: float = -(float(py) - 12.2) / 8.2
+				var eq: float = pow(x * x + y * y - 1.0, 3.0) - x * x * y * y * y
+				if eq <= 0.0:
+					img.set_pixel(px, py, Color(1.0, 0.86, 0.92, 1.0))
+		_heart_tex = ImageTexture.create_from_image(img)
+	var n := Sprite2D.new()
+	n.texture = _heart_tex
+	n.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	add_child(n)
+	_hearts.append({"node": n, "x0": randf_range(-10.0, 10.0), "t": 0.0, "dur": 1.65, "ph": randf() * TAU})

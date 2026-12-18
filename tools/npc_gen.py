@@ -23,9 +23,9 @@ from PIL import Image, ImageDraw, ImageFilter
 FW, FH = 48, 72
 SS = 8              # supersampling: base unit -> px while drawing
 OUT_K = 2           # @2x output
-OUTLINE = (52, 38, 58, 255)
+OUTLINE = (60, 44, 66, 235)
 BODY_SCALE = 1.22
-PIXEL = True        # 1x pixel art (hard alpha, limited palette, light/shade rim) like Arland and Sofia
+PIXEL = False       # @2x smooth anti-aliased HD sprites matching Arland & Sofia
 POSES = ["sit", "wave", "give", "reach", "bow", "hold_l", "hold_r", "cheer",
          "hug", "lean", "photo", "highfive", "dance", "read", "water", "sweep"]
 
@@ -539,7 +539,7 @@ class Figure:
         if view != "side" or True:
             self.hair_back(pen, view, cx, cy, r)
         if hijab:
-            self.hijab(pen, view, cx, cy, r)
+            self.hijab(pen, view, cx, cy, r, blink, expr)
             return
         # face
         if view == "side":
@@ -747,7 +747,7 @@ class Figure:
         if hs == "ponytail" and side:
             pen.ellipse(cx - r * 1.05, cy + r * 0.2, r * 0.3, r * 0.75, c)
 
-    def hijab(self, pen, view, cx, cy, r):
+    def hijab(self, pen, view, cx, cy, r, blink=False, expr="normal"):
         c = self.hair
         dark = shade(c, 0.82)
         # drape over shoulders and chest
@@ -761,7 +761,7 @@ class Figure:
         # face opening
         pen.ellipse(cx + ox, cy + r * 0.12, r * 0.78, r * 0.82, self.skin, outline=False)
         pen.arc(cx + ox, cy + r * 0.12, r * 0.8, r * 0.84, 0, 360, 0.5, dark)
-        self.face_features(pen, view, cx + ox * 0.5, cy + r * 0.05, r * 0.86, False, "normal")
+        self.face_features(pen, view, cx + ox * 0.5, cy + r * 0.05, r * 0.86, blink, expr)
         # folds
         pen.arc(cx, self.shoulder_y + 2.0, r * 0.9, 2.2, 20, 160, 0.45, dark)
         if "flower_pin" in self.acc:
@@ -1012,14 +1012,15 @@ PORTRAIT_EMOS = {"normal": "normal", "senang": "senang", "tersenyum": "tersenyum
 
 
 def portrait(fig, expr):
-    """Head-and-shoulders card in the style of the main portraits (176x220)."""
+    """Head-and-shoulders card in the style of the main portraits (176x220) with warm rim lighting
+    and character-harmonised pastel backdrop."""
     W, H = 176, 220
     scale = 5.6   # base units -> portrait px
     pen = Pen(w=W / scale * 1.0, h=H / scale * 1.0)
     # place the head centre at the upper middle of the card
     pen.ox = (W / scale) / 2 - fig.cx
     pen.oy = (H / scale) * 0.38 - fig.head_cy
-    pen.ow = 0.55
+    pen.ow = 0.52
     pen.g = 1.0
     fig_torso_view = "front"
     fig.torso(pen, fig_torso_view, 0)
@@ -1027,22 +1028,44 @@ def portrait(fig, expr):
     fig.front_acc(pen, fig_torso_view, 0)
     fig.head(pen, "front", expr=expr)
     img = pen.im.resize((W, H), Image.LANCZOS)
-    # background card
-    bg = Image.new("RGBA", (W, H), (251, 231, 213, 255))
-    grad = Image.new("RGBA", (W, H))
-    gd = ImageDraw.Draw(grad)
+    # Soft rim light on top-left silhouette + warm tint harmonised with character outfit
+    top_col = fig.top
+    tint_top = (int(248 * 0.80 + top_col[0] * 0.20), int(236 * 0.80 + top_col[1] * 0.20), int(228 * 0.80 + top_col[2] * 0.20))
+    tint_bot = (int(232 * 0.72 + top_col[0] * 0.28), int(214 * 0.72 + top_col[1] * 0.28), int(218 * 0.72 + top_col[2] * 0.28))
+    bg = Image.new("RGBA", (W, H), tint_top + (255,))
+    gd = ImageDraw.Draw(bg)
     for y in range(H):
         t = y / H
-        gd.line((0, y, W, y), fill=(int(253 - 12 * t), int(236 - 22 * t), int(222 - 6 * t), 255))
-    bg.alpha_composite(grad)
-    bd = ImageDraw.Draw(bg)
-    bd.ellipse((W * 0.12, H * 0.08, W * 0.88, H * 0.7), fill=(255, 245, 236, 255))
-    shadow = img.split()[3].filter(ImageFilter.GaussianBlur(4))
-    sh = Image.new("RGBA", (W, H), (120, 80, 90, 0))
-    sh.putalpha(shadow.point(lambda a: a * 0.25))
-    bg.alpha_composite(sh, (3, 4))
+        c = tuple(int(tint_top[k] * (1 - t) + tint_bot[k] * t) for k in range(3)) + (255,)
+        gd.line((0, y, W, y), fill=c)
+    # Soft luminous bokeh halo behind head
+    halo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(halo)
+    hd.ellipse((W * 0.08, H * 0.04, W * 0.92, H * 0.74), fill=(255, 250, 242, 130))
+    halo = halo.filter(ImageFilter.GaussianBlur(10))
+    bg.alpha_composite(halo)
+    # Soft drop shadow behind figure
+    alpha = img.split()[3]
+    shadow = alpha.filter(ImageFilter.GaussianBlur(5))
+    sh = Image.new("RGBA", (W, H), (90, 62, 78, 0))
+    sh.putalpha(shadow.point(lambda a: int(a * 0.28)))
+    bg.alpha_composite(sh, (3, 5))
+    # Subtle warm top-left rim glow along silhouette
+    rim_mask = alpha.filter(ImageFilter.GaussianBlur(2))
+    rim = Image.new("RGBA", (W, H), (255, 240, 214, 0))
+    rim.putalpha(rim_mask.point(lambda a: int(a * 0.34)))
+    bg.alpha_composite(rim, (-2, -2))
     bg.alpha_composite(img)
-    ImageDraw.Draw(bg).rectangle((0, 0, W - 1, H - 1), outline=(214, 170, 180, 255), width=2)
+    # Gentle chin/bottom-edge vignette + refined double frame
+    vig = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    vd = ImageDraw.Draw(vig)
+    for y in range(int(H * 0.72), H):
+        k = (y - H * 0.72) / (H * 0.28)
+        vd.line((0, y, W, y), fill=(48, 30, 56, int(52 * k * k)))
+    bg.alpha_composite(vig)
+    fr = ImageDraw.Draw(bg)
+    fr.rectangle((0, 0, W - 1, H - 1), outline=(196, 152, 132, 255), width=2)
+    fr.rectangle((3, 3, W - 4, H - 4), outline=(255, 244, 224, 150), width=1)
     return bg
 
 

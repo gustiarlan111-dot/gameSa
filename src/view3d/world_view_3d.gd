@@ -48,6 +48,7 @@ var _ext := {}                          # U2b: outdoor prop holder -> [MultiMesh
 var reflect: WaterReflect               # V8.10 water reflections (null without water)
 var mist: WorldMist                     # U2b ground mist (null indoors)
 var particles: WorldParticles           # U2b falling leaves and fireflies (null indoors)
+var pruned_2d_count := 0                # hidden 2D nodes freed after mirroring into 3D
 
 
 func _ready() -> void:
@@ -69,9 +70,9 @@ func _ready() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.82
 	env.glow_enabled = true
-	env.glow_intensity = 0.4
-	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 1.05
+	env.glow_intensity = 0.48
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 1.02
 	env.fog_enabled = true
 	env.fog_density = 0.003
 	env.fog_sky_affect = 0.0
@@ -81,8 +82,10 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 55.0
-	sun.shadow_blur = 1.5
-	sun.shadow_bias = 0.04
+	sun.shadow_blur = 1.6
+	sun.shadow_bias = 0.035
+	sun.shadow_normal_bias = 0.35
+	sun.shadow_opacity = 0.78
 	add_child(sun)
 	cam = Camera3D.new()
 	cam.fov = FOV
@@ -169,7 +172,9 @@ func rebuild() -> void:
 	mist = null; particles = null
 	if atmosphere:
 		atmosphere.fireflies3d = false
-	_inst.clear(); _faders.clear(); _vols.clear(); _ext.clear()
+	if _mats.size() > 140:
+		_mats.clear()
+	_inst.clear(); _faders.clear(); _vols.clear(); _ext.clear(); _occ.clear()
 	# rooms marked room3d are built like outdoor maps: furniture and the back wall stand up as sprites
 	_indoor = bool(world.area.get("indoor", false)) and not bool(world.area.get("room3d", false))
 	_tilt = -PI / 2.0 if _indoor else TILT
@@ -195,7 +200,36 @@ func rebuild() -> void:
 			print_verbose("water reflections: %d props, %d ms" % [reflect.count_static, Time.get_ticks_msec() - t0])
 		else:
 			wf.free()
+	_prune_hidden_2d()
 	_snap = true
+
+
+## Free hidden 2D ground sprites and static prop Sprite2Ds once mirrored to 3D (saves thousands of
+## 2D CanvasItems and Y-sort nodes on dense maps like hutan_bisik on Android).
+func _prune_hidden_2d() -> void:
+	pruned_2d_count = 0
+	for g in world._ground.get_children():
+		g.queue_free()
+		pruned_2d_count += 1
+	var occ_keep := {}
+	for o in _occ:
+		occ_keep[o[3]] = true
+	var kept: Array[Node2D] = []
+	for holder in world._prop_nodes:
+		if not is_instance_valid(holder) or holder.is_queued_for_deletion():
+			continue
+		if holder.has_meta("alt"):
+			kept.append(holder)
+			continue
+		for c in holder.get_children():
+			c.queue_free()
+			pruned_2d_count += 1
+		if _rustle.has(holder) or occ_keep.has(holder):
+			kept.append(holder)
+		else:
+			holder.queue_free()
+			pruned_2d_count += 1
+	world._prop_nodes = kept
 
 
 func _build_ground() -> void:
@@ -495,9 +529,9 @@ func _build_lamps() -> void:
 		# a real light only where no other light is close: crowded crystals share one, which keeps
 		# the per-object light limit free for the player's light and saves GPU time on phones
 		var l := OmniLight3D.new()
-		l.light_color = Color(0.62, 0.8, 1.0) if crystal else Color(1.0, 0.76, 0.46)
-		l.omni_range = 4.0 if crystal else 5.5
-		l.omni_attenuation = 1.2
+		l.light_color = Color(0.62, 0.82, 1.0) if crystal else Color(1.0, 0.78, 0.44)
+		l.omni_range = 4.6 if crystal else 7.2
+		l.omni_attenuation = 1.15
 		l.position = p + Vector3(0, 0, 0.35)
 		var crowded := false
 		for o in _lamps:
@@ -526,7 +560,23 @@ func _build_lamps() -> void:
 		gm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		gl.material_override = gm
 		_static.add_child(gl)
-		_lamps.append({"light": l, "glow": gl, "mat": gm, "crystal": crystal, "x": foot.x})
+		# Soft additive light pool projected onto the ground around each lamp/crystal
+		var pool := Sprite3D.new()
+		pool.texture = _glow_tex
+		pool.rotation.x = -PI / 2.0
+		pool.shaded = false
+		pool.transparent = true
+		pool.pixel_size = (3.4 if crystal else 4.8) / 128.0
+		pool.position = ground(foot.x, foot.y, 0.025)
+		pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var pm := StandardMaterial3D.new()
+		pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pm.albedo_texture = _glow_tex
+		pool.material_override = pm
+		_static.add_child(pool)
+		_lamps.append({"light": l, "glow": gl, "mat": gm, "pool": pool, "pmat": pm, "crystal": crystal, "x": foot.x})
 
 
 # ------------------------------------------------------------------ per frame
@@ -594,9 +644,10 @@ func _update_mirrors() -> void:
 			_mirrors[id] = {"pivot": pivot, "base": base, "sprites": {}}
 		var m: Dictionary = _mirrors[id]
 		var foot := ground(r.position.x, r.position.y)
+		var push := _wall_push(r.position)
 		m.pivot.rotation.x = _tilt
-		m.pivot.position = foot + Vector3(0, _lift(r.position.y) + 0.004, 0) + _wall_push(r.position)
-		m.base.position = foot + Vector3(0, _lift(r.position.y), 0)
+		m.pivot.position = foot + Vector3(0, _lift(r.position.y) + 0.004, 0) + push
+		m.base.position = foot + Vector3(0, _lift(r.position.y) + 0.006, 0) + push * 0.45
 		var shown: bool = r.visible and not (r is Actor and r.hidden_by_couple)   # U3b: the pair sprite draws both
 		m.pivot.visible = shown
 		m.base.visible = shown
@@ -693,9 +744,9 @@ const FADE_TO := 0.34
 
 func _occludes(o: Array, q: Vector2) -> bool:
 	var dy: float = o[0].y - q.y
-	if dy < 2.0 or dy > o[2] - 8.0:
+	if dy < 2.0 or dy > o[2] + 4.0:
 		return false
-	return absf(o[0].x - q.x) < o[1] * 0.4 + 8.0
+	return absf(o[0].x - q.x) < o[1] * 0.52 + 12.0
 
 
 func _update_occlusion(delta: float) -> void:
@@ -802,7 +853,7 @@ func _update_light(delta: float) -> void:
 	# ambient follows the day tint (night blue, dusk warm); indoors stays brighter
 	var amb := tint * Color(0.74, 0.77, 0.88)
 	var r3 := a.indoor and not _indoor           # a room3d room: lit like a set, with real shadows
-	var amb_e := (0.25 if r3 else 0.8) if a.indoor else (0.5 if cave else (0.48 if day else 0.6))
+	var amb_e := (0.25 if r3 else 0.8) if a.indoor else (0.42 if cave else (0.46 if day else (0.44 if rain else 0.38)))
 	env.ambient_light_color = env.ambient_light_color.lerp(amb, k)
 	env.ambient_light_energy = lerpf(env.ambient_light_energy, amb_e, k)
 	var sky := Color(0.55, 0.72, 0.9).lerp(Color(0.95, 0.62, 0.48), clampf((1.0 - e) * 1.2, 0, 1)) * tint
@@ -853,19 +904,33 @@ func _update_light(delta: float) -> void:
 	sun.rotation_degrees = Vector3(-el, az + 180.0, 0)
 	sun.light_color = col
 	sun.light_energy = lerpf(sun.light_energy, energy, k) if a.flash <= 0.01 else energy
+	sun.shadow_opacity = 0.48 if (rain or a.weather == "berawan") else (0.68 if a.realm else 0.78)
 	sun.shadow_enabled = sun.light_energy > 0.08 and not _indoor and bool(_q.get("shadows", true))
 	var lamp_on: float = a.lamp_on
 	for l in _lamps:
-		var flick := 1.0 + 0.06 * sin(a.time * 2.0 + float(l.x))
+		var flick := 1.0 + 0.05 * sin(a.time * 2.0 + float(l.x))
 		var on := (1.0 if l.crystal and cave else lamp_on) * flick
-		l.light.light_energy = (1.6 if l.crystal else 2.4) * on
+		l.light.light_energy = (1.9 if l.crystal else 3.2) * on
 		l.light.visible = on > 0.02 and not l.light.has_meta("off") and bool(_q.get("lamps", true))
 		l.glow.visible = on > 0.02
-		l.mat.albedo_color = (Color(0.62, 0.82, 1.0) if l.crystal else Color(1.0, 0.82, 0.55)) * Color(1, 1, 1, 0.55 * minf(1.0, on))
+		var gc := Color(0.62, 0.84, 1.0) if l.crystal else Color(1.0, 0.82, 0.52)
+		l.mat.albedo_color = gc * Color(1, 1, 1, 0.62 * minf(1.0, on))
+		l.pool.visible = on > 0.02 and not _indoor
+		l.pmat.albedo_color = gc * Color(1, 1, 1, (0.28 if l.crystal else 0.34) * minf(1.0, on))
 	var pl := world.player
 	_player_light.position = stand(pl.position.x, pl.position.y, 40) + Vector3(0, 0, 0.6)
-	_player_light.light_energy = 1.8 if cave else 0.6 * float(a.night)
-	_player_light.omni_range = 7.0 if cave else 4.0
+	if cave:
+		_player_light.light_color = Color(0.76, 0.88, 1.0)
+		_player_light.light_energy = 1.85
+		_player_light.omni_range = 7.2
+	elif a.realm and not a.indoor:
+		_player_light.light_color = Color(0.84, 0.88, 1.0) if _starry() else Color(1.0, 0.9, 0.78)
+		_player_light.light_energy = 0.55 if _starry() else 0.35
+		_player_light.omni_range = 4.6
+	else:
+		_player_light.light_color = Color(1.0, 0.88, 0.72)
+		_player_light.light_energy = 0.65 * float(a.night) + (0.2 if rain else 0.0)
+		_player_light.omni_range = 4.4
 	_player_light.visible = _player_light.light_energy > 0.02
 	_update_key_light()
 

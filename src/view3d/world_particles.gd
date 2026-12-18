@@ -181,15 +181,15 @@ func _make_fireflies() -> CPUParticles3D:
 	p.gravity = Vector3.ZERO
 	p.damping_min = 0.0
 	p.damping_max = 0.03
-	p.scale_amount_min = 0.7
-	p.scale_amount_max = 1.2
+	p.scale_amount_min = 0.55
+	p.scale_amount_max = 1.05
 	var ramp := Gradient.new()                       # two slow blinks per life
 	ramp.set_color(0, Color(1, 0.95, 0.5, 0)); ramp.set_color(1, Color(1, 0.95, 0.5, 0))
-	ramp.add_point(0.2, Color(1, 0.96, 0.52, 1)); ramp.add_point(0.45, Color(0.82, 1.0, 0.42, 0.25))
-	ramp.add_point(0.7, Color(1, 0.96, 0.52, 1))
+	ramp.add_point(0.2, Color(1, 0.96, 0.58, 0.95)); ramp.add_point(0.45, Color(0.84, 1.0, 0.46, 0.22))
+	ramp.add_point(0.7, Color(1, 0.96, 0.58, 0.95))
 	p.color_ramp = ramp
 	var q := QuadMesh.new()
-	q.size = Vector2(0.38, 0.38)                      # the glow; its bright core is a few pixels
+	q.size = Vector2(0.24, 0.24)                      # delicate firefly glow, crisp core without huge blobs
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.vertex_color_use_as_albedo = true

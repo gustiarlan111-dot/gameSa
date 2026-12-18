@@ -512,6 +512,26 @@ func _ready() -> void:
 	r_st.queue_free()
 	ok(GameSettings.DEFAULTS.show_fps == false and GameSettings.sanitize({"show_fps": true}).show_fps == true and GameSettings.sanitize({"show_fps": "ya"}).show_fps == false,
 		"penghitung FPS: mati bawaan, nilai rusak kembali ke bawaan")
+	# 27. V8.11 polish: surface/rain puffs, clamped NPC bubble tip, SFX pool, safe settings overwrite
+	var p_grass := Actor.puff_color_for("grass", false)
+	var p_rain := Actor.puff_color_for("stone", true)
+	ok(p_grass.g > p_grass.r and p_rain.b > p_rain.r, "partikel langkah menyesuaikan permukaan rumput & cipratan hujan")
+	var b_rect := Rect2(8.0, 24.0, 200.0, 48.0)
+	ok(NpcLife.clamped_tip_x(-20.0, b_rect) == 22.0 and NpcLife.clamped_tip_x(300.0, b_rect) == 194.0 and NpcLife.clamped_tip_x(100.0, b_rect) == 100.0,
+		"ekor gelembung obrolan NPC tetap menempel di dalam kotak dekat tepi layar")
+	ok(Audio._sfx_pool.size() == Audio.SFX_POOL_SIZE, "pool SFX terinisialisasi (%d player)" % Audio._sfx_pool.size())
+	ok(GameSettings.save_file() and GameSettings.save_file(), "pengaturan dapat ditimpa berulang dengan aman")
+	# 28. V8.12: voice blips, expressive portrait motion, NPC portraits, bounded LRU caches
+	ok(Audio._blip_wav != null and Audio.voice_pitch_for("sofia", "neutral") > Audio.voice_pitch_for("arland", "neutral")
+		and Audio.voice_pitch_for("sofia", "senang") > Audio.voice_pitch_for("sofia", "sedih"),
+		"voice blip dialog aktif dengan nada khas karakter & emosi")
+	ok(DialogBox.portrait_motion("senang", 0.14, 0.0).y < -2.0 and absf(DialogBox.portrait_motion("kaget", 0.035, 0.0).x) > 1.5
+		and DialogBox.portrait_motion("sedih", 0.6, 0.0).y > 2.0,
+		"animasi ekspresi potret DialogBox (bounce/shake/droop)")
+	var w_p1 := FileAccess.get_file_as_bytes("res://assets/characters/wulan/portraits/normal.png")
+	var w_p2 := FileAccess.get_file_as_bytes("res://assets/characters/wulan/portraits/senang.png")
+	ok(w_p1.size() > 1000 and w_p2.size() > 1000 and w_p1 != w_p2, "potret ekspresi NPC berhijab (Wulan) terpisah & valid")
+	ok(Audio.CACHE_MAX > 0 and Data.TEX_CACHE_MAX > 0 and Data.PORTRAIT_CACHE_MAX > 0, "batas cache LRU RAM aktif untuk audio & tekstur")
 	print("%s: %d pemeriksaan, %d gagal" % ["SEMUA LULUS" if fails == 0 else "ADA YANG GAGAL", checks, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
